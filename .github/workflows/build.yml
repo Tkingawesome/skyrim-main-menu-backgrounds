@@ -28,8 +28,8 @@ jobs:
         shell: bash
         run: echo "::add-matcher::.github/msvc-matcher.json"
 
-      - name: Cache vcpkg packages
-        uses: actions/cache@v5
+      - name: Restore vcpkg packages
+        uses: actions/cache/restore@v5
         with:
           path: ${{ github.workspace }}/vcpkg-cache
           key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'extern/CommonLibSSE/cmake/ports/**') }}
@@ -43,6 +43,7 @@ jobs:
           & "$env:VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.bat" -disableMetrics
 
       - name: Configure
+        id: configure
         shell: pwsh
         run: |
           cmake -S . -B build -A x64 `
@@ -55,6 +56,13 @@ jobs:
               ForEach-Object { Get-Content $_.FullName -Tail 15 | Select-String "error" | ForEach-Object { Write-Output "::error file=$($_.Path)::$($_.Line.Trim())" } }
             exit 1
           }
+
+      - name: Save vcpkg packages
+        if: always() && steps.configure.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ github.workspace }}/vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'extern/CommonLibSSE/cmake/ports/**') }}-${{ github.run_id }}
 
       - name: Build
         run: cmake --build build --config Release --target MainMenuBackgrounds -- /m /v:minimal

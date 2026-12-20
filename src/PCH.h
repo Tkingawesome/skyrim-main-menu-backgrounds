@@ -16,4 +16,6 @@
 #include <thread>
 #include <vector>
 
+using namespace std::literals;
+
 namespace logger = SKSE::log;

@@ -27,6 +27,8 @@ target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 # Win32.cpp includes <windows.h>, <d3d11.h> and <wincodec.h> directly; keep it out of the CommonLib header.
 set_source_files_properties(src/Win32.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
+# Windows headers arrive through CommonLib; keep their min/max macros away from std::min/std::max.
+target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(${PROJECT_NAME} PRIVATE windowscodecs ole32 uuid)
 
 if(MSVC)
