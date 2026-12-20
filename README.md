@@ -10,7 +10,7 @@ A Skyrim Special Edition SKSE plugin that shows your own pictures behind the mai
 
 ## Install
 
-Install the zip from the [releases page](../../releases) with your mod manager. Put pictures into the mod's `MainMenuBackgrounds` folder (`Data\MainMenuBackgrounds` in game). PNG, JPG, BMP, TIFF, GIF and DDS all work; nothing needs converting.
+Install the zip from the [releases page](../../releases) with your mod manager. Put pictures into the mod's `MainMenuBackgrounds` folder (`Data\MainMenuBackgrounds` in game). Pictures in subfolders are included too. PNG, JPG, BMP, TIFF, GIF and DDS all work; nothing needs converting.
 
 With an empty folder the menu shows a picture with these instructions.
 
@@ -23,6 +23,7 @@ With an empty folder the menu shows a picture with these instructions.
 | `fSecondsPerImage` | 8 | Seconds each picture stays on screen |
 | `sOrder` | shuffle | `shuffle` or `name` (alphabetical) |
 | `sFolder` | MainMenuBackgrounds | Picture folder, relative to Data or a full path |
+| `bIncludeSubfolders` | 1 | 1 = also use pictures in subfolders, 0 = only the folder itself |
 | `sFit` | fit | `fit` (black bars), `fill` (crop) or `stretch` |
 | `iMaxHeight` | 2160 | Largest picture height in pixels |
 

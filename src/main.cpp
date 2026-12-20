@@ -29,6 +29,7 @@ namespace
 	{
 		double        secondsPerImage{ 8.0 };
 		bool          shuffle{ true };
+		bool          subfolders{ true };
 		win32::Fit    fit{ win32::Fit::Fit };
 		std::wstring  folder{ L"MainMenuBackgrounds" };
 		std::uint32_t maxHeight{ 2160 };
@@ -46,6 +47,10 @@ namespace
 			auto order = win32::IniString(file, L"Slideshow", L"sOrder", L"shuffle");
 			std::ranges::transform(order, order.begin(), ::towlower);
 			shuffle = order != L"name";
+
+			auto sub = win32::IniString(file, L"Slideshow", L"bIncludeSubfolders", L"1");
+			std::ranges::transform(sub, sub.begin(), ::towlower);
+			subfolders = !(sub == L"0" || sub == L"false" || sub == L"no" || sub == L"off");
 
 			auto fitName = win32::IniString(file, L"Display", L"sFit", L"fit");
 			std::ranges::transform(fitName, fitName.begin(), ::towlower);
@@ -71,26 +76,44 @@ namespace
 
 	Settings settings;
 
-	std::vector<fs::path> FindImages(const fs::path& folder)
+	bool IsImage(const fs::path& path)
+	{
+		auto ext = path.extension().wstring();
+		std::ranges::transform(ext, ext.begin(), ::towlower);
+		return std::ranges::find(kExtensions, ext) != std::end(kExtensions);
+	}
+
+	// Pictures in the folder, and in its subfolders when bIncludeSubfolders is on,
+	// sorted by their path inside the folder (case-insensitive).
+	std::vector<fs::path> FindImages(const fs::path& folder, bool subfolders)
 	{
 		std::vector<fs::path> images;
 		std::error_code       ec;
-		for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-			if (!it->is_regular_file(ec)) {
-				continue;
+		auto add = [&](const fs::directory_entry& entry) {
+			std::error_code fileError;
+			if (entry.is_regular_file(fileError) && IsImage(entry.path())) {
+				images.push_back(entry.path());
 			}
-			auto ext = it->path().extension().wstring();
-			std::ranges::transform(ext, ext.begin(), ::towlower);
-			if (std::ranges::find(kExtensions, ext) != std::end(kExtensions)) {
-				images.push_back(it->path());
+		};
+		if (subfolders) {
+			constexpr auto options = fs::directory_options::skip_permission_denied | fs::directory_options::follow_directory_symlink;
+			for (fs::recursive_directory_iterator it(folder, options, ec), end; !ec && it != end; it.increment(ec)) {
+				if (it.depth() > 16) {  // guards against symlink loops
+					it.disable_recursion_pending();
+				}
+				add(*it);
+			}
+		} else {
+			for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+				add(*it);
 			}
 		}
-		std::ranges::sort(images, [](const fs::path& a, const fs::path& b) {
-			auto x = a.filename().wstring(), y = b.filename().wstring();
-			std::ranges::transform(x, x.begin(), ::towlower);
-			std::ranges::transform(y, y.begin(), ::towlower);
-			return x < y;
-		});
+		auto key = [&](const fs::path& p) {
+			auto k = p.lexically_relative(folder).wstring();
+			std::ranges::transform(k, k.begin(), ::towlower);
+			return k;
+		};
+		std::ranges::sort(images, [&](const fs::path& a, const fs::path& b) { return key(a) < key(b); });
 		return images;
 	}
 
@@ -100,7 +123,11 @@ namespace
 		return std::string(s.begin(), s.end());
 	}
 
-	std::string Name(const fs::path& p) { return Utf8(p.filename()); }
+	std::string Name(const fs::path& p)
+	{
+		auto relative = p.lexically_relative(settings.FolderPath());
+		return Utf8(relative.empty() || relative.begin()->wstring() == L".." ? p.filename() : relative);
+	}
 
 	class Slideshow
 	{
@@ -118,7 +145,7 @@ namespace
 				return;
 			}
 			settings.Load();
-			auto images = FindImages(settings.FolderPath());
+			auto images = FindImages(settings.FolderPath(), settings.subfolders);
 			if (images.empty()) {
 				const auto help = fs::path(win32::GameDirectory()) / LR"(Data\SKSE\Plugins\MainMenuBackgrounds\NoPictures.png)";
 				logger::info("No images in {}; showing the instructions picture", Utf8(settings.FolderPath()));
@@ -141,6 +168,7 @@ namespace
 
 			logger::info("Main menu opened: {} image(s), {}x{} screen, {:.1f}s per image, {}", images.size(),
 				screenWidth, screenHeight, settings.secondsPerImage, settings.shuffle ? "shuffled" : "in name order");
+			logger::info("Subfolders are {}", settings.subfolders ? "included" : "ignored");
 
 			_running = true;
 			const auto generation = ++_generation;
