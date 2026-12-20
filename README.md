@@ -12,7 +12,7 @@ A Skyrim Special Edition SKSE plugin that shows your own pictures behind the mai
 
 Install the zip from the [releases page](../../releases) with your mod manager. Put pictures into the mod's `MainMenuBackgrounds` folder (`Data\MainMenuBackgrounds` in game). PNG, JPG, BMP, TIFF, GIF and DDS all work; nothing needs converting.
 
-With an empty folder the menu shows a placeholder with these instructions.
+With an empty folder the menu shows a picture with these instructions.
 
 ## Settings
 
@@ -28,9 +28,9 @@ With an empty folder the menu shows a placeholder with these instructions.
 
 ## How it works
 
-The mod replaces `meshes\interface\logo\logo.nif`, the model the main menu shows behind its buttons, with a flat panel that fills the screen. That panel uses one texture. While the main menu is open, the plugin decodes the next picture on a background thread with the Windows Imaging Component, uploads it to the GPU, and points the panel's texture at it. Closing the menu puts the original texture back and frees the pictures.
+The mod replaces `meshes\interface\logo\logo.nif` and `logo01ae.nif`, the models the main menu shows behind its buttons (the Anniversary Edition uses `logo01ae.nif`; `logo.nif` also appears on the startup screen), with a flat panel that fills the screen. That panel uses one texture. While the main menu is open, the plugin decodes the next picture on a background thread with the Windows Imaging Component, uploads it to the GPU, and points the panel's texture at it. Closing the menu puts the original texture back and frees the pictures.
 
-Because it replaces the logo model, the animated Skyrim logo is not shown. Other mods that replace `logo.nif` conflict with this one.
+Because it replaces the logo model, the animated Skyrim logo is not shown. Other mods that replace `logo.nif` or `logo01ae.nif` conflict with this one. The startup screen shows a plain dark background.
 
 The log is written to `Documents\My Games\Skyrim Special Edition\SKSE\MainMenuBackgrounds.log`.
 

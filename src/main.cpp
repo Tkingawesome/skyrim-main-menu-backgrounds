@@ -1,6 +1,7 @@
 // Main Menu Backgrounds
 //
-// The mod replaces the main menu's logo model with a flat panel that faces the
+// The mod replaces the main menu's logo models (logo.nif, and logo01ae.nif
+// which the Anniversary Edition shows instead) with a flat panel that faces the
 // menu camera. That panel uses one texture (kTexturePath). While the main menu
 // is open, this plugin decodes the images in Data\MainMenuBackgrounds, uploads
 // each one to the GPU and points that texture at it, changing the picture every
@@ -12,7 +13,7 @@ namespace
 {
 	namespace fs = std::filesystem;
 
-	// Must match the texture path inside meshes\interface\logo\logo.nif.
+	// Must match the texture path inside meshes\interface\logo\logo.nif and logo01ae.nif.
 	constexpr const char* kTexturePath = R"(textures\interface\mainmenubackgrounds\background.dds)";
 
 	// The panel in logo.nif is 32:9, wide enough for any screen. Each picture is
@@ -119,8 +120,14 @@ namespace
 			settings.Load();
 			auto images = FindImages(settings.FolderPath());
 			if (images.empty()) {
-				logger::info("No images in {}; showing the built-in placeholder", Utf8(settings.FolderPath()));
-				return;
+				const auto help = fs::path(win32::GameDirectory()) / LR"(Data\SKSE\Plugins\MainMenuBackgrounds\NoPictures.png)";
+				logger::info("No images in {}; showing the instructions picture", Utf8(settings.FolderPath()));
+				std::error_code ec;
+				if (!fs::is_regular_file(help, ec)) {
+					logger::warn("{} is missing too", Utf8(help));
+					return;
+				}
+				images.push_back(help);
 			}
 
 			const auto screen = RE::BSGraphics::Renderer::GetScreenSize();
@@ -245,6 +252,7 @@ namespace
 			auto& target = *source->rendererTexture;
 			if (!_original) {
 				_original = target.resourceView;
+				logger::info("Background texture found ({}); swapping in pictures", static_cast<const void*>(source));
 			}
 			target.resourceView = static_cast<REX::W32::ID3D11ShaderResourceView*>(view);
 			win32::Release(_current);
