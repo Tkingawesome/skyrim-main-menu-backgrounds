@@ -1,0 +1,113 @@
+name: Build
+
+# Builds the SKSE plugin on Windows and packages the mod. Pushes to main keep a
+# draft GitHub release for the version in VERSION up to date, using
+# docs/release-notes/v<version>.md as its text, and delete drafts for other
+# versions. Published releases are never changed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Report compiler errors as annotations
+        shell: bash
+        run: echo "::add-matcher::.github/msvc-matcher.json"
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'extern/CommonLibSSE/cmake/ports/**') }}
+          restore-keys: vcpkg-
+
+      - name: Update vcpkg
+        shell: pwsh
+        run: |
+          git -C "$env:VCPKG_INSTALLATION_ROOT" fetch --quiet origin
+          git -C "$env:VCPKG_INSTALLATION_ROOT" checkout --quiet origin/master
+          & "$env:VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md 2>&1 | Tee-Object configure.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content configure.log | Select-String -Pattern "error|Error|failed" | Select-Object -Last 20 |
+              ForEach-Object { Write-Output "::error::$($_.Line.Trim())" }
+            Get-ChildItem -Recurse -Filter "*-out.log" -Path "$env:VCPKG_INSTALLATION_ROOT/buildtrees","build/vcpkg_installed" -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-Content $_.FullName -Tail 15 | Select-String "error" | ForEach-Object { Write-Output "::error file=$($_.Path)::$($_.Line.Trim())" } }
+            exit 1
+          }
+
+      - name: Build
+        run: cmake --build build --config Release --target MainMenuBackgrounds -- /m /v:minimal
+
+      - name: Package the mod
+        id: pkg
+        shell: bash
+        run: |
+          v="$(tr -d ' \r\n' < VERSION)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          mkdir -p "pkg/SKSE/Plugins"
+          cp -r data/. pkg/
+          cp build/Release/MainMenuBackgrounds.dll pkg/SKSE/Plugins/
+          (cd pkg && 7z a -tzip "../MainMenuBackgrounds-$v.zip" . > /dev/null)
+          cp build/Release/MainMenuBackgrounds.pdb "MainMenuBackgrounds-$v.pdb"
+          sha256sum "MainMenuBackgrounds-$v.zip" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MainMenuBackgrounds-${{ steps.pkg.outputs.version }}
+          path: |
+            MainMenuBackgrounds-*.zip
+            MainMenuBackgrounds-*.pdb
+            SHA256SUMS.txt
+
+      - name: Draft GitHub release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ steps.pkg.outputs.version }}
+        run: |
+          tag="v$V"
+          notes="docs/release-notes/$tag.md"
+          files=(MainMenuBackgrounds-*.zip SHA256SUMS.txt)
+          for id in $(gh api "repos/$GH_REPO/releases" --paginate \
+              --jq ".[] | select(.draft and .tag_name != \"$tag\") | .id"); do
+            old=$(gh api "repos/$GH_REPO/releases/$id" --jq .tag_name)
+            gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            echo "::notice::Deleted out-of-date draft release $old"
+          done
+          state=$(gh release list --limit 100 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"$tag\") | if .isDraft then \"draft\" else \"published\" end" | head -n1)
+          case "$state" in
+            published) echo "$tag is already published; leaving it unchanged." ;;
+            draft)
+              gh release upload "$tag" "${files[@]}" --clobber
+              gh release edit "$tag" --target "$GITHUB_SHA"
+              if [ -f "$notes" ]; then gh release edit "$tag" --notes-file "$notes"; fi ;;
+            *)
+              if [ ! -f "$notes" ]; then echo "::warning::Add $notes to get a draft release for $tag."; exit 0; fi
+              gh release create "$tag" "${files[@]}" --draft --target "$GITHUB_SHA" \
+                --title "Main Menu Backgrounds $V" --notes-file "$notes" ;;
+          esac

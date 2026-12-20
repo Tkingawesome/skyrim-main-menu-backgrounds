@@ -1,0 +1,6 @@
+/build/
+/pkg/
+*.zip
+*.pdb
+SHA256SUMS.txt
+/vcpkg_installed/
