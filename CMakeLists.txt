@@ -13,6 +13,7 @@ set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_AE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
 add_subdirectory(extern/CommonLibSSE CommonLibSSE EXCLUDE_FROM_ALL)
+include(extern/CommonLibSSE/cmake/CommonLibSSE.cmake)  # add_commonlibsse_plugin()
 
 add_commonlibsse_plugin(${PROJECT_NAME}
 	NAME "MainMenuBackgrounds"
