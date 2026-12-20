@@ -29,7 +29,7 @@ jobs:
         run: echo "::add-matcher::.github/msvc-matcher.json"
 
       - name: Cache vcpkg packages
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/vcpkg-cache
           key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'extern/CommonLibSSE/cmake/ports/**') }}
@@ -45,12 +45,12 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -S . -B build -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md 2>&1 | Tee-Object configure.log
           if ($LASTEXITCODE -ne 0) {
-            Get-Content configure.log | Select-String -Pattern "error|Error|failed" | Select-Object -Last 20 |
-              ForEach-Object { Write-Output "::error::$($_.Line.Trim())" }
+            Get-Content configure.log | Select-String -Pattern "CMake Error|error:|failed" -Context 0,6 | Select-Object -Last 10 |
+              ForEach-Object { $msg = (@($_.Line) + $_.Context.PostContext | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ' | '; Write-Output "::error::$msg" }
             Get-ChildItem -Recurse -Filter "*-out.log" -Path "$env:VCPKG_INSTALLATION_ROOT/buildtrees","build/vcpkg_installed" -ErrorAction SilentlyContinue |
               ForEach-Object { Get-Content $_.FullName -Tail 15 | Select-String "error" | ForEach-Object { Write-Output "::error file=$($_.Path)::$($_.Line.Trim())" } }
             exit 1
