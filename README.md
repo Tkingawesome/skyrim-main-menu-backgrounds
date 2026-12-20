@@ -1,6 +1,6 @@
 # Main Menu Backgrounds
 
-A Skyrim Special Edition SKSE plugin that shows your own pictures behind the main menu, cycling through them as a slideshow.
+A Skyrim Special Edition SKSE plugin that shows your own pictures behind the main menu, cycling through them as a slideshow. Press N to skip to the next picture.
 
 ## Requirements
 
@@ -26,6 +26,7 @@ With an empty folder the menu shows a picture with these instructions.
 | `bIncludeSubfolders` | 1 | 1 = also use pictures in subfolders, 0 = only the folder itself |
 | `sFit` | fit | `fit` (black bars), `fill` (crop) or `stretch` |
 | `iMaxHeight` | 2160 | Largest picture height in pixels |
+| `sSkipKey` | N | Key that skips to the next picture: a key name (N, F5, PageDown, ...), a DirectInput scan code, or `none` |
 
 ## How it works
 

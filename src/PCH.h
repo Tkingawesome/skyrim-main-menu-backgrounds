@@ -10,6 +10,7 @@
 #include <cwctype>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <stop_token>
 #include <string>

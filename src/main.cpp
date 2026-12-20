@@ -25,6 +25,61 @@ namespace
 		L".dds", L".webp", L".heic", L".heif", L".jxr", L".wdp", L".ico"
 	};
 
+	// DirectInput scan codes, which Skyrim's input events use, by key name.
+	struct KeyName
+	{
+		std::wstring_view name;
+		std::uint32_t     code;
+	};
+	constexpr KeyName kKeys[] = {
+		{ L"1", 0x02 }, { L"2", 0x03 }, { L"3", 0x04 }, { L"4", 0x05 }, { L"5", 0x06 },
+		{ L"6", 0x07 }, { L"7", 0x08 }, { L"8", 0x09 }, { L"9", 0x0A }, { L"0", 0x0B },
+		{ L"minus", 0x0C }, { L"equals", 0x0D }, { L"backspace", 0x0E },
+		{ L"q", 0x10 }, { L"w", 0x11 }, { L"e", 0x12 }, { L"r", 0x13 }, { L"t", 0x14 },
+		{ L"y", 0x15 }, { L"u", 0x16 }, { L"i", 0x17 }, { L"o", 0x18 }, { L"p", 0x19 },
+		{ L"leftbracket", 0x1A }, { L"rightbracket", 0x1B },
+		{ L"a", 0x1E }, { L"s", 0x1F }, { L"d", 0x20 }, { L"f", 0x21 }, { L"g", 0x22 },
+		{ L"h", 0x23 }, { L"j", 0x24 }, { L"k", 0x25 }, { L"l", 0x26 },
+		{ L"semicolon", 0x27 }, { L"apostrophe", 0x28 }, { L"backslash", 0x2B },
+		{ L"z", 0x2C }, { L"x", 0x2D }, { L"c", 0x2E }, { L"v", 0x2F }, { L"b", 0x30 },
+		{ L"n", 0x31 }, { L"m", 0x32 }, { L"comma", 0x33 }, { L"period", 0x34 }, { L"slash", 0x35 },
+		{ L"space", 0x39 },
+		{ L"f1", 0x3B }, { L"f2", 0x3C }, { L"f3", 0x3D }, { L"f4", 0x3E }, { L"f5", 0x3F },
+		{ L"f6", 0x40 }, { L"f7", 0x41 }, { L"f8", 0x42 }, { L"f9", 0x43 }, { L"f10", 0x44 },
+		{ L"f11", 0x57 }, { L"f12", 0x58 },
+		{ L"numpad7", 0x47 }, { L"numpad8", 0x48 }, { L"numpad9", 0x49 }, { L"numpad4", 0x4B },
+		{ L"numpad5", 0x4C }, { L"numpad6", 0x4D }, { L"numpad1", 0x4F }, { L"numpad2", 0x50 },
+		{ L"numpad3", 0x51 }, { L"numpad0", 0x52 },
+		{ L"home", 0xC7 }, { L"up", 0xC8 }, { L"pageup", 0xC9 }, { L"left", 0xCB }, { L"right", 0xCD },
+		{ L"end", 0xCF }, { L"down", 0xD0 }, { L"pagedown", 0xD1 }, { L"insert", 0xD2 }, { L"delete", 0xD3 },
+	};
+	constexpr std::uint32_t kDefaultSkipKey = 0x31;  // N, which the main menu doesn't use
+	constexpr std::uint32_t kNoKey = 0;
+
+	// Reads a key name ("N", "F5", "PageDown") or a DirectInput scan code ("49", "0x31").
+	std::optional<std::uint32_t> ParseKey(std::wstring text)
+	{
+		std::erase_if(text, [](wchar_t c) { return c == L' ' || c == L'_' || c == L'-'; });
+		std::ranges::transform(text, text.begin(), ::towlower);
+		if (text.empty() || text == L"none" || text == L"off") {
+			return kNoKey;
+		}
+		for (const auto& key : kKeys) {
+			if (key.name == text) {
+				return key.code;
+			}
+		}
+		try {
+			std::size_t used = 0;
+			const auto  code = std::stoul(text, &used, 0);
+			if (used == text.size() && code > 0 && code < 0x100) {
+				return static_cast<std::uint32_t>(code);
+			}
+		} catch (...) {
+		}
+		return std::nullopt;
+	}
+
 	struct Settings
 	{
 		double        secondsPerImage{ 8.0 };
@@ -33,6 +88,7 @@ namespace
 		win32::Fit    fit{ win32::Fit::Fit };
 		std::wstring  folder{ L"MainMenuBackgrounds" };
 		std::uint32_t maxHeight{ 2160 };
+		std::uint32_t skipKey{ kDefaultSkipKey };
 
 		void Load()
 		{
@@ -61,6 +117,15 @@ namespace
 			} catch (...) {
 				maxHeight = 2160;
 			}
+			const auto keyText = win32::IniString(file, L"Controls", L"sSkipKey", L"N");
+			if (const auto key = ParseKey(keyText)) {
+				skipKey = *key;
+			} else {
+				skipKey = kDefaultSkipKey;
+				std::string name(keyText.begin(), keyText.end());
+				logger::warn("sSkipKey = {} is not a key name or scan code; using N", name);
+			}
+
 			folder = win32::IniString(file, L"Slideshow", L"sFolder", L"MainMenuBackgrounds");
 			if (folder.empty()) {
 				folder = L"MainMenuBackgrounds";
@@ -171,10 +236,20 @@ namespace
 			logger::info("Subfolders are {}", settings.subfolders ? "included" : "ignored");
 
 			_running = true;
+			_skip = false;
 			const auto generation = ++_generation;
 			_worker = std::jthread([this, generation, layout, images = std::move(images)](std::stop_token stop) mutable {
 				Run(stop, generation, layout, std::move(images));
 			});
+		}
+
+		// Main thread: the skip key was pressed.
+		void Skip()
+		{
+			if (_running) {
+				_skip = true;
+				_wake.notify_all();
+			}
 		}
 
 		// Main thread: the main menu closed.
@@ -250,7 +325,10 @@ namespace
 				}
 				const auto wait = std::chrono::duration<double>(settings.secondsPerImage) - (std::chrono::steady_clock::now() - started);
 				std::unique_lock lock(_waitMutex);
-				_wake.wait_for(lock, stop, std::chrono::duration_cast<std::chrono::milliseconds>(wait), [] { return false; });
+				if (_wake.wait_for(lock, stop, std::chrono::duration_cast<std::chrono::milliseconds>(wait), [this] { return _skip.load(); })) {
+					logger::info("Skipped");
+				}
+				_skip = false;
 			}
 		}
 
@@ -304,6 +382,7 @@ namespace
 		std::jthread                                 _worker;
 		std::mutex                                   _waitMutex;
 		std::condition_variable_any                  _wake;
+		std::atomic<bool>                            _skip{ false };
 		RE::NiPointer<RE::NiTexture>                 _texture;
 		REX::W32::ID3D11ShaderResourceView*          _original{ nullptr };
 		void*                                        _current{ nullptr };
@@ -331,6 +410,41 @@ namespace
 		}
 	};
 
+	class KeyWatcher : public RE::BSTEventSink<RE::InputEvent*>
+	{
+	public:
+		static KeyWatcher* Get()
+		{
+			static KeyWatcher instance;
+			return &instance;
+		}
+
+		RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* events, RE::BSTEventSource<RE::InputEvent*>*) override
+		{
+			if (!events || settings.skipKey == kNoKey) {
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			for (auto* event = *events; event; event = event->next) {
+				if (event->GetEventType() != RE::INPUT_EVENT_TYPE::kButton || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+					continue;
+				}
+				const auto* button = event->AsButtonEvent();
+				if (button && button->IsDown() && button->GetIDCode() == settings.skipKey && SkipAllowed()) {
+					Slideshow::Get().Skip();
+				}
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+	private:
+		static bool SkipAllowed()
+		{
+			auto* ui = RE::UI::GetSingleton();
+			// Not while typing in the console.
+			return ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME) && !ui->IsMenuOpen(RE::Console::MENU_NAME);
+		}
+	};
+
 	bool registered = false;
 
 	void RegisterAndCatchUp()
@@ -341,6 +455,9 @@ namespace
 		}
 		if (!registered) {
 			ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuWatcher::Get());
+			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+				input->AddEventSink(KeyWatcher::Get());
+			}
 			registered = true;
 			logger::info("Watching for the main menu");
 		}
